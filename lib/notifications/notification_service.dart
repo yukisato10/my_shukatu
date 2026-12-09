@@ -26,19 +26,19 @@ class NotificationService {
     importance: Importance.high,
   );
 
-  static Future<void> initialize() async {
+  static Future<void> initialize({bool requestPermissions = true}) async {
     tz.initializeTimeZones();
 
     const androidSettings =
     AndroidInitializationSettings('@mipmap/ic_launcher');
 
-    const iosSettings = DarwinInitializationSettings(
-      requestAlertPermission: true,
-      requestBadgePermission: true,
-      requestSoundPermission: true,
+    final iosSettings = DarwinInitializationSettings(
+      requestAlertPermission: requestPermissions,
+      requestBadgePermission: requestPermissions,
+      requestSoundPermission: requestPermissions,
     );
 
-    const initSettings = InitializationSettings(
+    final initSettings = InitializationSettings(
       android: androidSettings,
       iOS: iosSettings,
     );
@@ -52,9 +52,16 @@ class NotificationService {
 
       await androidPlugin?.createNotificationChannel(_scheduleChannel);
       await androidPlugin?.createNotificationChannel(_jobNewsChannel);
-      await androidPlugin?.requestNotificationsPermission();
     }
 
+    if (requestPermissions) await NotificationService.requestPermissions();
+  }
+
+  static Future<void> requestPermissions() async {
+    if (Platform.isAndroid) {
+      await _plugin.resolvePlatformSpecificImplementation<AndroidFlutterLocalNotificationsPlugin>()
+          ?.requestNotificationsPermission();
+    }
     if (Platform.isIOS) {
       await _plugin
           .resolvePlatformSpecificImplementation<

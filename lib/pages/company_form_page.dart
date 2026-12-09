@@ -9,6 +9,7 @@
 // ・編集時の右上メニューに「削除」を追加
 
 import '../widgets/ad_scaffold.dart';
+import '../ads/ad_telemetry.dart';
 import '../ads/interstitial_ad_manager.dart';
 import 'dart:async';
 
@@ -1790,6 +1791,7 @@ class _CompanyFormPageState extends State<CompanyFormPage>
         : '企業を追加';
 
     return AdScaffold(
+      adPlacement: AdPlacement.companyForm,
       appBar: AppBar(
         title: Text(titleText),
         actions: _isEdit

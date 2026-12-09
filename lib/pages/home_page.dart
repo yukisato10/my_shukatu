@@ -11,6 +11,8 @@
 // 依存：HiveService / Company / ScheduleItem / ScheduleType / holiday_jp / shared_preferences / table_calendar
 
 import '../widgets/ad_scaffold.dart';
+import '../ads/ad_runtime.dart';
+import '../ads/ad_telemetry.dart';
 import 'package:firebase_analytics/firebase_analytics.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
@@ -682,6 +684,14 @@ class _HomePageState extends State<HomePage> {
                         await _showPrivacyPolicy();
                       },
                     ),
+                    AnimatedBuilder(animation: AdRuntime.instance.consent,
+                      builder: (context, _) {
+                        if (!AdRuntime.instance.consent.privacyRequired) return const SizedBox.shrink();
+                        return ListTile(leading: const Icon(Icons.ads_click_outlined),
+                          title: const Text('広告のプライバシー設定'),
+                          enabled: !AdRuntime.instance.consent.busy,
+                          onTap: () { Navigator.pop(ctx); AdRuntime.instance.showPrivacyOptions(); });
+                      }),
                   ],
                 ),
               ),
@@ -1585,6 +1595,7 @@ class _HomePageState extends State<HomePage> {
     final selected = _selectedDay ?? _normalize(DateTime.now());
 
     return AdScaffold(
+      adPlacement: AdPlacement.home,
       appBar: AppBar(
         toolbarHeight: 30,
         centerTitle: true,

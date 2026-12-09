@@ -37,7 +37,7 @@ dependencies:
   holiday_jp: ^0.0.8
   flutter_launcher_icons: ^0.13.1
   flutter_native_splash: ^2.4.1
-  google_mobile_ads: ^5.1.0
+  google_mobile_ads: ^6.0.0
   url_launcher: ^6.3.0
   shared_preferences: ^2.2.3
   table_calendar: ^3.1.2
@@ -73,6 +73,7 @@ flutter_launcher_icons:
   ios: true
   image_path: assets/icon/splash.png
 dev_dependencies:
+  fake_async: ^1.3.2
   cloud_firestore_platform_interface: ^7.2.0
   firebase_core_platform_interface: ^6.0.3
   build_runner: ^2.4.9

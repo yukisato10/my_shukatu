@@ -43,3 +43,17 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# Local credentials and analytics exports (never bundle in the mobile app)
+.env
+.env.*
+!.env.example
+.secrets/
+**/client_secret*.json
+**/credentials.json
+**/token.json
+**/service-account*.json
+**/*service-account-key*.json
+/analytics_exports/
+**/.kotlin/
+**/*service_account*.json

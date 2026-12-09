@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../config/ad_config.dart';
+import '../ads/ad_telemetry.dart';
 import '../db/hive_service.dart';
 import '../widgets/banner_ad_widget.dart';
 
@@ -622,6 +623,7 @@ class _MemoPageState extends State<MemoPage> {
       bottomNavigationBar: AdConfig.adsEnabled && AdConfig.bannerEnabled
           ? BannerAdWidget(
         adUnitId: AdConfig.bannerUnitId,
+        placement: AdPlacement.profile,
       )
           : null,
     );

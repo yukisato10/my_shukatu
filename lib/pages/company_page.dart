@@ -4,6 +4,7 @@ import 'package:hive_flutter/hive_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../widgets/ad_scaffold.dart';
+import '../ads/ad_telemetry.dart';
 import '../db/hive_service.dart';
 import '../models/company.dart';
 import 'company_form_page.dart';
@@ -601,6 +602,7 @@ class _CompanyPageState extends State<CompanyPage> {
     final box = HiveService.companyBox();
 
     return AdScaffold(
+      adPlacement: AdPlacement.companies,
       appBar: _buildAppBar(box),
       body: Container(
         color: const Color(0xFFF7F8FA),

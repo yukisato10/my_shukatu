@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../ads/ad_telemetry.dart';
 import '../config/ad_config.dart';
 import '../widgets/banner_ad_widget.dart';
 
@@ -15,6 +16,7 @@ class AdScaffold extends StatelessWidget {
     this.backgroundColor,
     this.resizeToAvoidBottomInset = true,
     this.showBanner = true,
+    this.adPlacement = AdPlacement.unspecified,
   });
 
   final PreferredSizeWidget? appBar;
@@ -27,6 +29,7 @@ class AdScaffold extends StatelessWidget {
   final Color? backgroundColor;
   final bool resizeToAvoidBottomInset;
   final bool showBanner;
+  final AdPlacement adPlacement;
 
   @override
   Widget build(BuildContext context) {
@@ -45,6 +48,7 @@ class AdScaffold extends StatelessWidget {
           AdConfig.bannerEnabled
           ? BannerAdWidget(
         adUnitId: AdConfig.bannerUnitId,
+        placement: adPlacement,
       )
           : null,
     );

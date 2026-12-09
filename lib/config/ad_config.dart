@@ -1,7 +1,7 @@
 import 'dart:io';
+import 'package:flutter/foundation.dart';
 
 class AdConfig {
-
   // 広告全体
   static const bool adsEnabled = true;
 
@@ -13,45 +13,45 @@ class AdConfig {
   // ネイティブ広告
   static const bool nativeEnabled = true;
 
-  // 開発中は true 推奨
-  static const bool useTestAds = false;
+  // Debug and profile builds always use test IDs, including on physical devices.
+  static const bool useTestAds = !kReleaseMode;
+  static bool get supportedPlatform =>
+      !kIsWeb && (Platform.isAndroid || Platform.isIOS);
 
   // =========================
   // Test Ad Unit IDs
   // =========================
 
   // Banner test
-  static const String testBanner =
-      'ca-app-pub-3940256099942544/6300978111';
+  static const String testBanner = 'ca-app-pub-3940256099942544/9214589741';
+  static const String testBannerIos = 'ca-app-pub-3940256099942544/2435281174';
 
   // Interstitial test
   static const String testInterstitial =
       'ca-app-pub-3940256099942544/1033173712';
+  static const String testInterstitialIos =
+      'ca-app-pub-3940256099942544/4411468910';
 
   // Native test
   static const String testNativeAndroid =
       'ca-app-pub-3940256099942544/2247696110';
 
-  static const String testNativeIos =
-      'ca-app-pub-3940256099942544/3986624511';
+  static const String testNativeIos = 'ca-app-pub-3940256099942544/3986624511';
 
   // App Open test
   static const String testAppOpenAndroid =
       'ca-app-pub-3940256099942544/9257395921';
 
-  static const String testAppOpenIos =
-      'ca-app-pub-3940256099942544/5575463023';
+  static const String testAppOpenIos = 'ca-app-pub-3940256099942544/5575463023';
 
   // =========================
   // Production Ad Unit IDs
   // =========================
 
   // Banner
-  static const String androidBanner =
-      'ca-app-pub-8287454355119436/2569422898';
+  static const String androidBanner = 'ca-app-pub-8287454355119436/2569422898';
 
-  static const String iosBanner =
-      'ca-app-pub-8287454355119436/2241193794';
+  static const String iosBanner = 'ca-app-pub-8287454355119436/2241193794';
 
   // Interstitial
   static const String androidInterstitial =
@@ -64,15 +64,12 @@ class AdConfig {
   // Androidでは使わない
   static const String androidNative = '';
 
-  static const String iosNative =
-      'ca-app-pub-8287454355119436/3789726871';
+  static const String iosNative = 'ca-app-pub-8287454355119436/3789726871';
 
   // App Open
-  static const String androidAppOpen =
-      'ca-app-pub-8287454355119436/3963019675';
+  static const String androidAppOpen = 'ca-app-pub-8287454355119436/3963019675';
 
-  static const String iosAppOpen =
-      'ca-app-pub-8287454355119436/5451361161';
+  static const String iosAppOpen = 'ca-app-pub-8287454355119436/5451361161';
 
   // =========================
   // Banner
@@ -80,7 +77,7 @@ class AdConfig {
 
   static String get bannerUnitId {
     if (useTestAds) {
-      return testBanner;
+      return Platform.isIOS ? testBannerIos : testBanner;
     }
 
     if (Platform.isAndroid) return androidBanner;
@@ -95,7 +92,7 @@ class AdConfig {
 
   static String get interstitialUnitId {
     if (useTestAds) {
-      return testInterstitial;
+      return Platform.isIOS ? testInterstitialIos : testInterstitial;
     }
 
     if (Platform.isAndroid) return androidInterstitial;

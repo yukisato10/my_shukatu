@@ -1,223 +1,302 @@
 import 'dart:async';
+import 'dart:io';
 
-import 'package:flutter/foundation.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../config/ad_config.dart';
+import 'ad_cache_controller.dart';
+import 'ad_runtime.dart';
+import 'ad_telemetry.dart';
+
+typedef PresentAppOpen<T> =
+    Future<void> Function(
+      T ad,
+      void Function() shown,
+      void Function() impression,
+      void Function() dismissed,
+      void Function() failed,
+    );
+
+/// Presentation decisions are synchronous: never wait for a network request.
+class AppOpenController<T> {
+  AppOpenController({
+    required this.cache,
+    required this.present,
+    required this.release,
+    required this.readLastShown,
+    required this.writeLastShown,
+    required this.allowed,
+    required this.onShowingChanged,
+    DateTime Function()? now,
+    AdTelemetry? telemetry,
+  }) : now = now ?? DateTime.now,
+       telemetry = telemetry ?? AdTelemetry.instance;
+
+  static const cooldown = Duration(hours: 6);
+  static const maxCacheAge = Duration(hours: 4);
+  final AdCacheController<T> cache;
+  final PresentAppOpen<T> present;
+  final void Function(T) release;
+  final Future<int?> Function() readLastShown;
+  final Future<void> Function(int) writeLastShown;
+  final bool Function() allowed;
+  final void Function(bool) onShowingChanged;
+  final DateTime Function() now;
+  final AdTelemetry telemetry;
+  bool _historyReady = false;
+  bool _showing = false;
+  bool _disposed = false;
+  DateTime? _lastShown;
+  Future<void>? _history;
+  Timer? _warmup;
+  void Function()? _finishActive;
+  bool get showing => _showing;
+
+  Future<void> initialize() => _history ??= _readHistory();
+  Future<void> _readHistory() async {
+    try {
+      final millis = await readLastShown();
+      if (_disposed) return;
+      _lastShown =
+          millis == null ? null : DateTime.fromMillisecondsSinceEpoch(millis);
+      _historyReady = true;
+      refresh();
+    } catch (_) {
+      /* Unknown cooldown history blocks full-screen ads. */
+    }
+  }
+
+  void refresh() {
+    if (_disposed) return;
+    _warmup?.cancel();
+    _warmup = null;
+    if (!allowed() || !_historyReady || _showing) {
+      cache.setActive(false);
+      return;
+    }
+    // Avoid fetching immediately after a show when it would expire before the
+    // six-hour cooldown. A five-minute margin keeps the useful window intact.
+    final warmAt = _lastShown?.add(
+      cooldown - maxCacheAge + const Duration(minutes: 5),
+    );
+    if (warmAt != null && now().isBefore(warmAt)) {
+      cache.setActive(false);
+      _warmup = Timer(warmAt.difference(now()), refresh);
+    } else {
+      cache.setActive(true);
+    }
+  }
+
+  bool tryShow({required bool safeScreen}) {
+    void skip(AdSkipReason reason) => telemetry.record(
+      AdAction.skipped,
+      AdFormatKind.appOpen,
+      AdPlacement.appResume,
+      reason: reason,
+    );
+    telemetry.record(
+      AdAction.opportunity,
+      AdFormatKind.appOpen,
+      AdPlacement.appResume,
+    );
+    if (_disposed || !allowed()) {
+      skip(AdSkipReason.consent);
+      return false;
+    }
+    if (_showing) {
+      skip(AdSkipReason.busy);
+      return false;
+    }
+    if (!safeScreen) {
+      skip(AdSkipReason.unsafeScreen);
+      return false;
+    }
+    if (!_historyReady) {
+      skip(AdSkipReason.historyUnavailable);
+      return false;
+    }
+    if (_lastShown != null && now().difference(_lastShown!) < cooldown) {
+      skip(AdSkipReason.cooldown);
+      return false;
+    }
+    final ad = cache.take();
+    if (ad == null) {
+      skip(AdSkipReason.notReady);
+      refresh(); // prepare a later opportunity; never show when this completes
+      return false;
+    }
+    _showing = true;
+    onShowingChanged(true);
+    var finished = false;
+    void finish() {
+      if (finished) return;
+      finished = true;
+      _finishActive = null;
+      release(ad);
+      _showing = false;
+      onShowingChanged(false);
+      refresh();
+    }
+
+    _finishActive = finish;
+    void failed() {
+      if (finished) return;
+      telemetry.record(
+        AdAction.showFailed,
+        AdFormatKind.appOpen,
+        AdPlacement.appResume,
+      );
+      finish();
+    }
+
+    unawaited(
+      Future<void>.sync(
+        () => present(
+          ad,
+          () {
+            if (finished || _disposed) return;
+            _lastShown = now();
+            unawaited(
+              Future<void>.sync(
+                () => writeLastShown(_lastShown!.millisecondsSinceEpoch),
+              ).catchError((Object _) {}),
+            );
+          },
+          () {
+            if (!finished) {
+              telemetry.record(
+                AdAction.impression,
+                AdFormatKind.appOpen,
+                AdPlacement.appResume,
+              );
+            }
+          },
+          finish,
+          failed,
+        ),
+      ).catchError((Object _) => failed()),
+    );
+    return true;
+  }
+
+  void dispose() {
+    _disposed = true;
+    _warmup?.cancel();
+    _finishActive?.call();
+    cache.dispose();
+  }
+}
 
 class AppOpenAdManager {
   AppOpenAdManager._();
+  static const cooldown = AppOpenController.cooldown;
+  static const maxCacheAge = AppOpenController.maxCacheAge;
+  static const _lastShownKey = 'app_open_last_shown_millis';
+  static AppOpenController<AppOpenAd>? _controller;
+  static int _consentRevision = -1;
 
-  static AppOpenAd? _appOpenAd;
-  static bool _isLoading = false;
-  static bool _isShowing = false;
-  static DateTime? _loadedAt;
-
-  static const _kLastShownMillis = 'app_open_last_shown_millis';
-
-  // 6時間ごとに1回まで表示
-  static const Duration cooldown = Duration(hours: 6);
-
-  // App Open広告は4時間で期限切れ
-  static const Duration maxCacheAge = Duration(hours: 4);
-
-  static bool get _isAdAvailable {
-    return _appOpenAd != null &&
-        _loadedAt != null &&
-        DateTime.now().difference(_loadedAt!) < maxCacheAge;
-  }
+  static bool get _allowed =>
+      AdConfig.appOpenEnabled &&
+      AdRuntime.instance.ready &&
+      AdRuntime.instance.foreground &&
+      !AdRuntime.instance.consent.busy;
 
   static Future<void> initialize() async {
-    debugPrint('🟦 initialize called');
-
-    if (!AdConfig.adsEnabled) {
-      debugPrint('❌ adsEnabled false');
-      return;
-    }
-
-    if (!AdConfig.appOpenEnabled) {
-      debugPrint('❌ appOpenEnabled false');
-      return;
-    }
-
-    await loadAd();
-  }
-
-  static Future<void> loadAd() async {
-    debugPrint('⏳ loadAd called');
-
-    if (!AdConfig.adsEnabled) return;
-    if (!AdConfig.appOpenEnabled) return;
-    if (_isLoading) return;
-
-    if (_isAdAvailable) {
-      debugPrint('✅ already loaded');
-      return;
-    }
-
-    _isLoading = true;
-
-    final completer = Completer<void>();
-
-    AppOpenAd.load(
-      adUnitId: AdConfig.appOpenUnitId,
-      request: const AdRequest(),
-      adLoadCallback: AppOpenAdLoadCallback(
-        onAdLoaded: (ad) {
-          debugPrint('✅ AppOpenAd loaded');
-
-          _appOpenAd?.dispose();
-          _appOpenAd = ad;
-          _loadedAt = DateTime.now();
-          _isLoading = false;
-
-          if (!completer.isCompleted) {
-            completer.complete();
-          }
-        },
-        onAdFailedToLoad: (error) {
-          debugPrint('❌ AppOpenAd failed: $error');
-
-          _isLoading = false;
-
-          if (!completer.isCompleted) {
-            completer.complete();
-          }
-        },
-      ),
+    if (_controller != null || !AdConfig.appOpenEnabled) return;
+    _consentRevision = AdRuntime.instance.consent.revision;
+    final cache = AdCacheController<AppOpenAd>(
+      load: _load,
+      release: _release,
+      allowed: () => _allowed,
+      format: AdFormatKind.appOpen,
+      placement: AdPlacement.appResume,
+      ttl: maxCacheAge,
     );
-
-    await completer.future;
-  }
-
-  static Future<bool> _isCooldownPassed() async {
-    final prefs = await SharedPreferences.getInstance();
-    final lastMillis = prefs.getInt(_kLastShownMillis);
-
-    if (lastMillis == null) {
-      debugPrint('✅ cooldown first');
-      return true;
-    }
-
-    final last = DateTime.fromMillisecondsSinceEpoch(lastMillis);
-
-    final passed =
-        DateTime.now().difference(last) >= cooldown;
-
-    debugPrint('⏱ cooldown passed: $passed');
-
-    return passed;
-  }
-
-  static Future<void> _markShownNow() async {
-    final prefs = await SharedPreferences.getInstance();
-
-    await prefs.setInt(
-      _kLastShownMillis,
-      DateTime.now().millisecondsSinceEpoch,
+    _controller = AppOpenController<AppOpenAd>(
+      cache: cache,
+      present: _present,
+      release: _release,
+      allowed: () => _allowed,
+      readLastShown:
+          () async =>
+              (await SharedPreferences.getInstance()).getInt(_lastShownKey),
+      writeLastShown: (millis) async {
+        await (await SharedPreferences.getInstance()).setInt(
+          _lastShownKey,
+          millis,
+        );
+      },
+      onShowingChanged: AdRuntime.instance.setFullscreen,
     );
-
-    debugPrint('📝 marked shown');
+    AdRuntime.instance.addListener(_refresh);
+    await _controller!.initialize();
+    _refresh();
   }
 
-  static Future<bool> showIfAvailable() async {
-    debugPrint('🟨 showIfAvailable called');
-
-    if (!AdConfig.adsEnabled) return false;
-    if (!AdConfig.appOpenEnabled) return false;
-
-    if (_isShowing) {
-      debugPrint('⚠ already showing');
-      return false;
+  static void _refresh() {
+    final controller = _controller;
+    if (controller == null) return;
+    final revision = AdRuntime.instance.consent.revision;
+    if (_consentRevision != revision) {
+      _consentRevision = revision;
+      controller.cache.invalidate();
     }
+    controller.refresh();
+  }
 
-    final allowed = await _isCooldownPassed();
-
-    if (!allowed) {
-      debugPrint('⚠ cooldown not passed');
-      return false;
-    }
-
-    if (!_isAdAvailable) {
-      debugPrint('⚠ ad unavailable -> reload');
-
-      await loadAd();
-    }
-
-    final ad = _appOpenAd;
-
-    if (ad == null) {
-      debugPrint('❌ ad null');
-      return false;
-    }
-
-    _isShowing = true;
-
-    final completer = Completer<bool>();
-
-    ad.fullScreenContentCallback = FullScreenContentCallback(
-      onAdShowedFullScreenContent: (ad) async {
-        debugPrint('🚀 ad showed');
-
-        await _markShownNow();
-      },
-      onAdDismissedFullScreenContent: (ad) async {
-        debugPrint('✅ ad dismissed');
-
-        ad.dispose();
-
-        _appOpenAd = null;
-        _loadedAt = null;
-        _isShowing = false;
-
-        unawaited(loadAd());
-
-        if (!completer.isCompleted) {
-          completer.complete(true);
-        }
-      },
-      onAdFailedToShowFullScreenContent: (ad, error) async {
-        debugPrint('❌ failed to show: $error');
-
-        ad.dispose();
-
-        _appOpenAd = null;
-        _loadedAt = null;
-        _isShowing = false;
-
-        unawaited(loadAd());
-
-        if (!completer.isCompleted) {
-          completer.complete(false);
-        }
-      },
+  static Future<AppOpenAd> _load() {
+    final completer = Completer<AppOpenAd>();
+    AdTelemetry.instance.record(
+      AdAction.request,
+      AdFormatKind.appOpen,
+      AdPlacement.appResume,
     );
-
-    debugPrint('🚀 ad.show called');
-
-    ad.show();
-
+    unawaited(
+      AppOpenAd.load(
+        adUnitId: AdConfig.appOpenUnitId,
+        request: const AdRequest(),
+        adLoadCallback: AppOpenAdLoadCallback(
+          onAdLoaded: completer.complete,
+          onAdFailedToLoad:
+              (error) => completer.completeError(
+                AdLoadFailure(error.code, isIos: Platform.isIOS),
+              ),
+        ),
+      ).catchError((Object error, StackTrace stack) {
+        if (!completer.isCompleted) completer.completeError(error, stack);
+      }),
+    );
     return completer.future;
   }
 
-  static Future<void> resetCooldownForTest() async {
-    final prefs = await SharedPreferences.getInstance();
-
-    await prefs.remove(_kLastShownMillis);
-
-    debugPrint('🧪 cooldown reset');
+  static Future<void> _present(
+    AppOpenAd ad,
+    void Function() shown,
+    void Function() impression,
+    void Function() dismissed,
+    void Function() failed,
+  ) {
+    ad.fullScreenContentCallback = FullScreenContentCallback<AppOpenAd>(
+      onAdShowedFullScreenContent: (_) => shown(),
+      onAdImpression: (_) => impression(),
+      onAdDismissedFullScreenContent: (_) => dismissed(),
+      onAdFailedToShowFullScreenContent: (_, error) => failed(),
+    );
+    return ad.show();
   }
 
-  static Future<void> dispose() async {
-    debugPrint('🧹 dispose');
+  static void _release(AppOpenAd ad) {
+    unawaited(ad.dispose().catchError((Object _) {}));
+  }
 
-    _appOpenAd?.dispose();
+  static bool showIfAvailable({required bool safeScreen}) =>
+      _controller?.tryShow(safeScreen: safeScreen) ?? false;
 
-    _appOpenAd = null;
-
-    _loadedAt = null;
-    _isLoading = false;
-    _isShowing = false;
+  static void dispose() {
+    AdRuntime.instance.removeListener(_refresh);
+    _controller?.dispose();
+    _controller = null;
+    _consentRevision = -1;
   }
 }

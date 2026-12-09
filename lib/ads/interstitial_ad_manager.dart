@@ -3,6 +3,7 @@ import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../config/ad_config.dart';
+import 'ad_runtime.dart';
 
 class InterstitialAdManager {
   InterstitialAdManager._();
@@ -16,6 +17,7 @@ class InterstitialAdManager {
 
   /// 事前ロード（起動時に呼ぶ推奨）
   static Future<void> preload({String? adUnitId}) async {
+    if (!AdRuntime.instance.ready) return;
     if (!AdConfig.adsEnabled) return;
     if (!AdConfig.interstitialEnabled) return;
     if (_ad != null || _loading) return;
@@ -44,6 +46,7 @@ class InterstitialAdManager {
 
   /// 24時間に1回だけ表示（表示できたらtrue）
   static Future<bool> showIfAllowed({String? adUnitId}) async {
+    if (!AdRuntime.instance.ready) return false;
     if (!AdConfig.adsEnabled) return false;
     if (!AdConfig.interstitialEnabled) return false;
     if (_showing) return false;
