@@ -117,6 +117,9 @@ def write_report(bundle, start, end, output):
         export["production_data_verified"] = bundle.config.get("production_data_verified", False)
         (output / (name + ".csv")).write_bytes(export_csv(export))
         parts.append(f"<section><h2>{html.escape(name)}</h2><a href='{name}.csv'>CSV</a>")
+        table = table.astype(object).where(pd.notna(table), "\u2014")
+        if table.empty:
+            parts.append("<p>Not calculated: see data_status and coverage_status; missing values are not zero.</p>")
         parts.append(table.to_html(index=False, escape=True, na_rep="—", float_format=lambda v: f"{v:,.4f}"))
         parts.append("</section>")
     total = strict_sum(monthly["revenue"]) if not monthly.empty else None
@@ -143,6 +146,8 @@ def main():
         config = load_config()
         platform = "iOS"
         start = args.end - timedelta(days=args.days - 1)
+        if config.get("public_release_date"):
+            start = max(start, date.fromisoformat(config["public_release_date"]))
         floor = datetime.now(ZoneInfo("Asia/Tokyo")).date() - timedelta(days=MAX_DAYS - 1)
         if not args.offline:
             start = max(start, floor)

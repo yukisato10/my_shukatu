@@ -19,6 +19,7 @@ ADMOB = "https://admob.googleapis.com/v1/"
 GA = "https://analyticsdata.googleapis.com/v1beta/"
 RAW = ("AD_REQUESTS", "MATCHED_REQUESTS", "IMPRESSIONS", "ESTIMATED_EARNINGS")
 AD_NAMES = dict(zip(RAW, ("requests", "matched", "impressions", "revenue")))
+AD_NAMES["CLICKS"] = "clicks"
 GA_NAMES = {
     "date": "date",
     "activeUsers": "dau",
@@ -123,8 +124,11 @@ def merge_reports(source, reports):
 
 
 class AdMob:
-    def __init__(self, transport, config, platform="ALL", country=""):
+    def __init__(self, transport, config, platform="ALL", country="", metrics=None):
         self.t, self.config, self.platform, self.country = transport, config, platform, country
+        self.metrics = tuple(metrics or RAW)
+        if not set(self.metrics) <= AD_NAMES.keys():
+            raise SafeError("configuration", "許可されていない広告指標です")
         self.root = ADMOB + "accounts/" + config["publisher_id"]
 
     def report(self, start, end):
@@ -164,7 +168,7 @@ class AdMob:
         spec = {
             "dateRange": {"startDate": ad_date(start), "endDate": ad_date(end)},
             "dimensions": ["DATE", "APP", "AD_UNIT", "FORMAT", "PLATFORM", "COUNTRY"],
-            "metrics": list(RAW),
+            "metrics": list(self.metrics),
             "dimensionFilters": filters,
             "maxReportRows": 100000,
             "localizationSettings": {"currencyCode": self.config["currency"], "languageCode": "en-US"},
@@ -192,7 +196,8 @@ class AdMob:
             row["ad_unit_name"] = dims.get("AD_UNIT", {}).get("displayLabel", row.get("ad_unit"))
             if row.get("app") not in targets:
                 raise SafeError("failed", "対象アプリ以外の行を検出したため取得を中断しました")
-            for key, name in AD_NAMES.items():
+            for key in self.metrics:
+                name = AD_NAMES[key]
                 value = metrics.get(key, {})
                 if key == "ESTIMATED_EARNINGS":
                     row[name] = (

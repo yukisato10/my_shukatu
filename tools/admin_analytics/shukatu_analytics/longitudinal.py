@@ -8,6 +8,7 @@ import pandas as pd
 
 from .metrics import ad_totals, divide, frame, select, strict_sum
 from .timezones import same_day_boundaries
+from .history import period_source_status
 
 
 def summarize(bundle, start, end, label):
@@ -30,11 +31,13 @@ def summarize(bundle, start, end, label):
     )
     complete = result["ad_days"] == result["ga_days"] == result["calendar_days"]
     ad_complete = result["ad_days"] == result["calendar_days"]
-    result["admob_report_status"] = ad_report.status
-    result["ga4_report_status"] = ga_report.status
-    healthy = ad_report.status == ga_report.status == "ok"
+    ad_status = period_source_status(ad_report, start, end)
+    ga_status = period_source_status(ga_report, start, end)
+    result["admob_report_status"] = ad_status
+    result["ga4_report_status"] = ga_status
+    healthy = ad_status == ga_status == "ok"
     result["coverage_status"] = "complete_rows" if complete else "incomplete_rows"
-    if ad_report.status not in ("ok", "missing") or ga_report.status not in ("ok", "missing"):
+    if ad_status not in ("ok", "missing") or ga_status not in ("ok", "missing"):
         result["coverage_status"] = "partial_api_data"
     result["mean_daily_revenue"] = divide(result.get("revenue"), result["calendar_days"]) if ad_complete else None
     result["observed_daily_revenue"] = divide(result.get("revenue"), result["ad_days"])

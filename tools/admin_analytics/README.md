@@ -307,6 +307,39 @@ HTMLに外部スクリプト・画像は含めず、収益データを外部サ�
 `--offline --end`では保存済みの古い期間も指定できます。DBを手動削除すると再取得できない履歴を失う場合があります。
 今回の実測結果・公開日照合・制約は[長期分析の作業記録](../../docs/analytics-long-term.md)を参照してください。
 
+## 7. 単価・CTR急落の調査
+
+2026年5～9月と直近30日を比較する、読み取り専用の調査コマンドです。
+AdMobのクリック数、GA4のセッション・エンゲージメント、版別・広告形式別集計、
+コードで確認した固定画面イベントだけを追加取得します。
+画面タイトル・企業名・ユーザーID・IDFA・ES等の内容は取得しません。
+
+```powershell
+Set-Location .\tools\admin_analytics
+# 専用環境へ追加したMatplotlib等の依存を初回に同期する
+# 既存環境でuvを使う場合
+uv pip sync --python .venv/Scripts/python.exe requirements.txt
+# 認証済みAPIから不足分を取得して調査レポートを作成
+.\.venv\Scripts\python.exe -m shukatu_analytics.ecpm_investigation --fetch --end 2026-12-08
+# 取得済みDBだけで再出力する場合（認証・ネットワーク不要）
+.\.venv\Scripts\python.exe -m shukatu_analytics.ecpm_investigation --end 2026-12-08
+```
+
+出力は`%LOCALAPPDATA%\MyShukatuAnalytics\snapshots\ecpm_investigation\index.html`、
+静的PNG、日次/週次/国別/版別/利用状況のCSVです。外部CDN・JavaScriptは使いません。
+期間のeCPM・CTRは合計値から算出し、日別率の平均にはしません。
+売上/クリックはCPCではありません。表示課金等を含む売上をクリック数で割る参考比率です。
+変化点は表示数で重み付けした日次log(eCPM)の探索で、施策日・因果・有意性を証明しません。
+
+管理画面での確認は[具体的な操作手順](../../docs/admob-ecpm-checks.md)を参照してください。
+原因の切り分け、コード履歴、空表の修正は[今回の調査記録](../../docs/ecpm-investigation.md)にまとめています。
+今回は下限・自動更新・ブロック・配信設定やメディエーションを変更していません。
+
+長期HTMLの空表に関する修正：オフライン出力の開始日がDBより1日前だったため、
+公開前の未取得日が全期間をpartialにしていました。公開日以降に範囲を合わせ、
+品質も日ごとに判定します。正常な月の参考計算を復元し、本当に欠損・再取得失敗がある
+期間や日付境界が異なる期間は引き続き保留します。確認済みフラグはfalseのままです。
+
 ## 公式API仕様（2026-12-09確認）
 
 - [AdMob networkReport](https://developers.google.com/admob/api/reference/rest/v1/accounts.networkReport/generate)

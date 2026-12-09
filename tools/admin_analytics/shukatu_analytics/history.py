@@ -12,6 +12,17 @@ from .security import outside_repo
 MAX_DAYS = 2555
 
 
+def period_source_status(report, start, end):
+    """Check only the dates participating in this calculation."""
+    quality = report.metadata.get("day_quality")
+    if quality is None:
+        return report.status
+    statuses = [quality.get(str(day), "unqueried") for day in days(start, end)]
+    if not statuses or any(status not in ("ok", "empty") for status in statuses):
+        return "partial"
+    return "ok" if "ok" in statuses else "missing"
+
+
 def scope_key(config, platform="ALL", country=""):
     keys = ("publisher_id", "property_id", "currency", "expected_admob_timezone", "expected_ga4_timezone", "targets")
     identity = {key: config[key] for key in keys}
@@ -126,8 +137,13 @@ class HistoryStore:
             report.metadata.update(json.loads(meta))
             report.warnings.extend(json.loads(warnings))
         counts = {}
+        day_quality = {}
         for _, status, *_ in saved:
             counts[status] = counts.get(status, 0) + 1
+        for day, status, *_ in saved:
+            day_quality[day] = status
+        for day, status, _ in issues:
+            day_quality[day] = "refresh_failed:" + status
         expected = (end - start).days + 1
         if issues or len(saved) != expected or any(s not in ("ok", "empty") for s in counts):
             report.status = "partial"
@@ -152,6 +168,7 @@ class HistoryStore:
             latest_observed=max(observed) if observed else None,
             oldest_component_fetch=report.fetched_at,
             latest_component_fetch=max((r[5] for r in saved), default=None),
+            day_quality=day_quality,
         )
         report.warnings = list(dict.fromkeys(report.warnings))
         return report
