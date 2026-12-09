@@ -5,11 +5,14 @@ from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from .model import Bundle, Report, days
+from .history import MAX_DAYS
 
 
 def demo_bundle(start: date, end: date):
     today = datetime.now(ZoneInfo("Asia/Tokyo")).date()
-    first = min(start - timedelta(days=(end - start).days + 1), today.replace(day=1))
+    first = max(
+        today - timedelta(days=MAX_DAYS - 1), min(start - timedelta(days=(end - start).days + 1), today.replace(day=1))
+    )
     last = max(end, today)
     config = {
         "publisher_id": "demo",
@@ -27,6 +30,7 @@ def demo_bundle(start: date, end: date):
         # One deliberately missing day demonstrates gaps; never silently treat it as zero.
         missing_day = last - timedelta(days=12)
         if day != missing_day:
+            first_ad_index = len(ads)
             for platform, share in (("Android", 0.6), ("iOS", 0.4)):
                 for form, per_dau, ecpm in (("banner", 10, 45), ("native", 3, 180), ("appOpen", 0.35, 500)):
                     for country, fraction in (("JP", 0.9), ("US", 0.1)):
@@ -49,7 +53,7 @@ def demo_bundle(start: date, end: date):
                             }
                         )
             users.append({"date": stamp, "dau": dau, "new_users": round(dau * 0.12), "engagement_seconds": dau * 140})
-            day_ads = [r for r in ads if r["date"] == stamp]
+            day_ads = ads[first_ad_index:]
             money.append(
                 {
                     "date": stamp,

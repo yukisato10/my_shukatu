@@ -175,11 +175,14 @@ class AdMob:
             raise SafeError("failed", "AdMobレポート形式が不正です")
         report = Report("AdMob")
         footer, header = {}, {}
+        header_seen = footer_seen = False
         for item in payload:
             if "header" in item:
                 header = item["header"]
+                header_seen = True
             if "footer" in item:
                 footer = item["footer"]
+                footer_seen = True
             if "row" not in item:
                 continue
             raw = item["row"]
@@ -198,7 +201,7 @@ class AdMob:
                 else:
                     row[name] = int(value["integerValue"]) if "integerValue" in value else None
             report.rows.append(row)
-        if not header or not footer:
+        if not header_seen or not footer_seen:
             report.status = "partial"
             report.warnings.append("AdMob header/footer欠落。集計の完全性を確認できません。")
         returned_currency = header.get("localizationSettings", {}).get("currencyCode")
@@ -435,25 +438,51 @@ def date_ranges(start, end):
     return [{"startDate": str(start), "endDate": str(end)}]
 
 
-def collect(config, start, end, platform="ALL", country="", force=False, transport=None):
-    if end < start or (end - start).days >= 366:
-        raise SafeError("configuration", "期間は1～366日で指定してください")
+def collect(
+    config, start, end, platform="ALL", country="", force=False, transport=None, history_store=None, progress=None
+):
+    from .history import HistoryStore, MAX_DAYS, scope_key
+
+    if end < start or (end - start).days >= MAX_DAYS:
+        raise SafeError("configuration", "期間は1～2,555日で指定してください")
     if platform != "ALL" and not any(target["platform"] == platform for target in config["targets"]):
         raise SafeError("configuration", "このOSは分析対象に設定されていません")
-    transport = transport or Transport(authorized_session(), Cache(data_dir() / "reports.sqlite3"), force)
+    if transport is None:
+        transport = Transport(authorized_session(), Cache(data_dir() / "reports.sqlite3"), force)
+        history_store = history_store or HistoryStore(data_dir() / "history.sqlite3")
     ga = GA4(transport, config, platform, country)
     # Historical baseline and month-to-date are acquired independently of the selected view.
     ga_today = datetime.now(ZoneInfo(config["expected_ga4_timezone"])).date()
     end_ga = min(end, ga_today)
     baseline_start = start - timedelta(days=(end - start).days + 1)
     ad_today = datetime.now(ZoneInfo(config["expected_admob_timezone"])).date()
-    fetch_start = min(baseline_start, ga_today.replace(day=1), ad_today.replace(day=1))
+    earliest = max(ga_today, ad_today) - timedelta(days=MAX_DAYS - 1)
+    fetch_start = max(earliest, min(baseline_start, ga_today.replace(day=1), ad_today.replace(day=1)))
     fetch_end = max(end, ga_today, ad_today)
     reports = {}
+    scope = scope_key(config, platform, country)
+
+    def persistent(name, first, last, call, source):
+        if history_store is None:
+            return call(first, last)
+
+        def fetch(a, b):
+            before = len(transport.fetch_times)
+            report = call(a, b)
+            stamps = transport.fetch_times[before:]
+            if stamps:
+                report.fetched_at = min(stamps)
+            return report
+
+        return history_store.sync(scope, name, first, last, fetch, source, force, progress)
+
+    limited_start = max(start, end_ga - timedelta(days=89))
     jobs = {
-        "admob": lambda: AdMob(transport, config, platform, country).report(fetch_start, fetch_end),
-        "ga_daily": lambda: ga.daily(fetch_start, min(fetch_end, ga_today)),
-        "ga_rolling": lambda: ga.rolling(start, end_ga),
+        "admob": lambda: persistent(
+            "admob", fetch_start, fetch_end, AdMob(transport, config, platform, country).report, "AdMob"
+        ),
+        "ga_daily": lambda: persistent("ga_daily", fetch_start, min(fetch_end, ga_today), ga.daily, "GA4"),
+        "ga_rolling": lambda: persistent("ga_rolling", limited_start, end_ga, ga.rolling, "GA4"),
         "ga_period": lambda: ga.report(
             [], ["activeUsers", "newUsers", "userEngagementDuration"], date_ranges(start, end_ga)
         ),
@@ -462,10 +491,14 @@ def collect(config, start, end, platform="ALL", country="", force=False, transpo
             ["activeUsers", "newUsers", "userEngagementDuration"],
             date_ranges(start, end_ga),
         ),
-        "ga_monetization": lambda: ga.report(
-            ["date"], ["totalAdRevenue", "publisherAdImpressions"], date_ranges(fetch_start, min(fetch_end, ga_today))
+        "ga_monetization": lambda: persistent(
+            "ga_monetization",
+            fetch_start,
+            min(fetch_end, ga_today),
+            lambda a, b: ga.report(["date"], ["totalAdRevenue", "publisherAdImpressions"], date_ranges(a, b)),
+            "GA4",
         ),
-        "ga_retention": lambda: ga.retention(start, end_ga),
+        "ga_retention": lambda: persistent("ga_retention", limited_start, end_ga, ga.retention, "GA4"),
         "ga_diagnostics": lambda: ga.diagnostics(start, end_ga),
     }
     for name, job in jobs.items():
@@ -482,7 +515,11 @@ def collect(config, start, end, platform="ALL", country="", force=False, transpo
             )
         stamps = transport.fetch_times[before:]
         if stamps:
-            report.fetched_at = min(stamps)  # Oldest constituent, never pretend cached data is newly fetched.
+            if not report.metadata.get("history"):
+                report.fetched_at = min(stamps)  # Oldest constituent, never pretend cached data is newly fetched.
             report.metadata["latest_component_fetch"] = max(stamps)
         reports[name] = report
+        if name in ("ga_retention", "ga_rolling") and limited_start > start:
+            report.metadata["limited_to_recent_90_days"] = True
+            report.warnings.append("長期表示のWAU/MAU・コホートは直近90日に限定。日別DAU・収益は全選択期間です。")
     return Bundle(reports, {**config, "platform_filter": platform, "country_filter": country})
