@@ -57,3 +57,12 @@ app.*.map.json
 /analytics_exports/
 **/.kotlin/
 **/*service_account*.json
+
+# Standalone local administrator analytics
+/.local-tools/
+**/.venv/
+**/__pycache__/
+**/.pytest_cache/
+**/.ruff_cache/
+**/*.dpapi
+**/analytics.local.json

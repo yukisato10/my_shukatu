@@ -2,6 +2,12 @@
 
 A new Flutter project.
 
+## 管理者向け広告分析
+
+Flutter本体から独立したWindowsローカル用ツールです。
+起動・OAuth認証・AdMob/GA4の設定は[分析ツールのREADME](tools/admin_analytics/README.md)を参照してください。
+認証なしのモックから確認できます。
+
 ## Getting Started
 
 This project is a starting point for a Flutter application.
