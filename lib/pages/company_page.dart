@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
-
+import '../sync/firestore_service.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import '../widgets/ad_scaffold.dart';
 import '../db/hive_service.dart';
 import '../models/company.dart';
@@ -251,6 +253,23 @@ class _CompanyPageState extends State<CompanyPage> {
     );
   }
 
+  Future<void> _deleteFirestoreSchedulesForCompany(dynamic companyKey) async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    final companyId = companyKey?.toString();
+    if (uid == null || companyId == null || companyId.isEmpty) return;
+
+    final snapshot = await FirebaseFirestore.instance
+        .collection('users')
+        .doc(uid)
+        .collection('schedules')
+        .where('companyId', isEqualTo: companyId)
+        .get();
+
+    for (final doc in snapshot.docs) {
+      await doc.reference.delete();
+    }
+  }
+
   Future<void> _deleteCompany(Company c) async {
     final ok = await showDialog<bool>(
       context: context,
@@ -273,6 +292,7 @@ class _CompanyPageState extends State<CompanyPage> {
     if (ok != true) return;
 
     final companyName = c.name;
+    await FirestoreService.deleteCompany(c);
     await c.delete();
 
     if (!mounted) return;

@@ -30,6 +30,13 @@ environment:
 dependencies:
   firebase_messaging: ^16.0.4
 
+  firebase_auth: ^6.0.0
+
+
+  google_sign_in: ^6.2.1
+  sign_in_with_apple: ^7.0.0
+
+
 
 
   http: ^1.4.0

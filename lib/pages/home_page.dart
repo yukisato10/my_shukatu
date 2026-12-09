@@ -9,7 +9,10 @@
 // ・月ごとの行数（4/5/6行）に応じて、カレンダーの各行の高さを自動調整
 //
 // 依存：HiveService / Company / ScheduleItem / ScheduleType / holiday_jp / shared_preferences / table_calendar
-
+import '../sync/firestore_service.dart';
+import '../widgets/sync_settings_sheet.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import '../widgets/ad_scaffold.dart';
 import 'package:firebase_analytics/firebase_analytics.dart';
 import 'package:flutter/cupertino.dart';
@@ -126,6 +129,22 @@ class _HomePageState extends State<HomePage> {
     }
 
     await ScheduleNotificationScheduler.rescheduleAll(items);
+  }
+
+  Future<void> _deleteFirestoreSchedulesForCompany(int companyKey) async {
+    final uid = FirebaseAuth.instance.currentUser?.uid;
+    if (uid == null) return;
+
+    final snapshot = await FirebaseFirestore.instance
+        .collection('users')
+        .doc(uid)
+        .collection('schedules')
+        .where('companyId', isEqualTo: companyKey.toString())
+        .get();
+
+    for (final doc in snapshot.docs) {
+      await doc.reference.delete();
+    }
   }
 
 
@@ -661,6 +680,34 @@ class _HomePageState extends State<HomePage> {
 
                     const SizedBox(height: 10),
 
+
+                    ListTile(
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(14),
+                      ),
+                      leading: Icon(
+                        Icons.cloud_sync_outlined,
+                        color: cs.primary,
+                      ),
+                      title: const Text(
+                        'アカウント連携 ・ 同期設定',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      subtitle: const Text(
+                        'グーグルアカウントで連携できます',
+                        style: TextStyle(fontSize: 12),
+                      ),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () async {
+                        Navigator.pop(ctx);
+                        await showSyncSettingsSheet(context);
+                      },
+                    ),
+
+                    const SizedBox(height: 10),
                     ListTile(
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(14),
@@ -876,11 +923,9 @@ class _HomePageState extends State<HomePage> {
 
   bool _sameSchedule(ScheduleItem s, CalendarEvent e) {
     final sameType = s.type == e.scheduleType;
-    final sameDt =
-        s.dateTime.millisecondsSinceEpoch == e.dateTime.millisecondsSinceEpoch;
-    final sn = (s.note ?? '').trim();
-    final en = (e.note ?? '').trim();
-    return sameType && sameDt && sn == en;
+    final sameDt = s.dateTime.toLocal().millisecondsSinceEpoch ==
+        e.dateTime.toLocal().millisecondsSinceEpoch;
+    return sameType && sameDt;
   }
 
   Future<void> _deleteSchedule(Box<Company> box, CalendarEvent e) async {
@@ -908,14 +953,33 @@ class _HomePageState extends State<HomePage> {
     if (company == null) return;
 
     final list = List<ScheduleItem>.from(company.schedules);
+    final beforeLength = list.length;
     list.removeWhere((s) => _sameSchedule(s, e));
+
+    if (list.length == beforeLength) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('削除対象の予定が見つかりませんでした')),
+      );
+      return;
+    }
+
     company.schedules = list;
     company.updatedAt = DateTime.now();
     await company.save();
 
-    await _rescheduleNotificationsFromBox();
+    await FirestoreService.saveCompany(company);
+
+    try {
+      await _rescheduleNotificationsFromBox();
+    } catch (err) {
+      debugPrint('通知再設定失敗: $err');
+    }
 
     if (!mounted) return;
+    setState(() {
+      _rebuildEventMapFromCompanies(box);
+    });
     _sheetRefresh.value++;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('削除しました')),
@@ -1174,8 +1238,13 @@ class _HomePageState extends State<HomePage> {
     company.schedules = list;
     company.updatedAt = DateTime.now();
     await company.save();
+    await FirestoreService.saveCompany(company);
 
-    await _rescheduleNotificationsFromBox();
+    try {
+      await _rescheduleNotificationsFromBox();
+    } catch (err) {
+      debugPrint('通知再設定失敗: $err');
+    }
 
     final prefs = await SharedPreferences.getInstance();
 
@@ -1232,8 +1301,13 @@ class _HomePageState extends State<HomePage> {
     company.schedules = list;
     company.updatedAt = DateTime.now();
     await company.save();
+    await FirestoreService.saveCompany(company);
 
-    await _rescheduleNotificationsFromBox();
+    try {
+      await _rescheduleNotificationsFromBox();
+    } catch (err) {
+      debugPrint('通知再設定失敗: $err');
+    }
 
     if (!mounted) return;
     _sheetRefresh.value++;
@@ -2697,3 +2771,4 @@ class _MultiScheduleTypePickerDialogState
     );
   }
 }
+
