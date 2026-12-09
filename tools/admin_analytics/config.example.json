@@ -7,7 +7,6 @@
   "production_data_verified": false,
   "ga4_revenue_link_verified": false,
   "targets": [
-    {"platform": "Android", "admob_app_id": "ca-app-pub-8287454355119436~8152776279", "stream_id": "REPLACE_ANDROID_STREAM_ID"},
     {"platform": "iOS", "admob_app_id": "ca-app-pub-8287454355119436~3078294010", "stream_id": "REPLACE_IOS_STREAM_ID"}
   ]
 }

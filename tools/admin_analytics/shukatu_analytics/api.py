@@ -13,6 +13,7 @@ import requests
 
 from .model import Bundle, Report, SafeError, days, utc_now
 from .security import authorized_session, data_dir, outside_repo
+from .timezones import same_day_boundaries
 
 ADMOB = "https://admob.googleapis.com/v1/"
 GA = "https://analyticsdata.googleapis.com/v1beta/"
@@ -129,7 +130,7 @@ class AdMob:
     def report(self, start, end):
         account = self.t.call("GET", self.root)
         zone = account["reportingTimeZone"]
-        if zone != self.config["expected_admob_timezone"]:
+        if not same_day_boundaries(zone, self.config["expected_admob_timezone"], start, end):
             raise SafeError("configuration", "AdMobのタイムゾーンが設定値と異なります。設定を確認してください")
         local_today = datetime.now(ZoneInfo(zone)).date()
         end = min(end, local_today)
@@ -262,8 +263,15 @@ class GA4:
             result.metadata.update(meta)
             result.metadata["quota"] = response.get("propertyQuota", {})
             zone = meta.get("timeZone")
-            if zone and zone != self.config["expected_ga4_timezone"]:
+            periods = body.get("dateRanges") or [c["dateRange"] for c in body.get("cohortSpec", {}).get("cohorts", [])]
+            first = min(date.fromisoformat(p["startDate"]) for p in periods)
+            last = max(date.fromisoformat(p["endDate"]) for p in periods)
+            if "cohortSpec" in body:
+                last += timedelta(days=body["cohortSpec"]["cohortsRange"]["endOffset"])
+            if zone and not same_day_boundaries(zone, self.config["expected_ga4_timezone"], first, last):
                 raise SafeError("configuration", "GA4のタイムゾーンが設定値と異なります")
+            if zone and zone != self.config["expected_ga4_timezone"]:
+                result.metadata["equivalent_expected_timezone"] = self.config["expected_ga4_timezone"]
             if meta.get("currencyCode") and meta["currencyCode"] != self.config["currency"]:
                 raise SafeError("configuration", "GA4応答の通貨が指定と異なります")
             if any(
@@ -273,6 +281,7 @@ class GA4:
                     "subjectToThresholding",
                     "samplingMetadatas",
                     "schemaRestrictionResponse",
+                    "dataTruncationReasons",
                 )
             ):
                 result.status = "partial"
@@ -429,6 +438,8 @@ def date_ranges(start, end):
 def collect(config, start, end, platform="ALL", country="", force=False, transport=None):
     if end < start or (end - start).days >= 366:
         raise SafeError("configuration", "期間は1～366日で指定してください")
+    if platform != "ALL" and not any(target["platform"] == platform for target in config["targets"]):
+        raise SafeError("configuration", "このOSは分析対象に設定されていません")
     transport = transport or Transport(authorized_session(), Cache(data_dir() / "reports.sqlite3"), force)
     ga = GA4(transport, config, platform, country)
     # Historical baseline and month-to-date are acquired independently of the selected view.

@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 
 from .model import days
+from .timezones import same_day_boundaries
 
 
 def divide(numerator, denominator, scale=1):
@@ -73,8 +74,8 @@ def daily_kpis(bundle, start, end):
     combined["impressions_per_dau"] = None
     combined["arpdau_source"] = "not_comparable"
     verified = bundle.config.get("production_data_verified", False)
-    zones_equal = ad_report.metadata.get("timezone") == ga_report.metadata.get("timeZone") and bool(
-        ad_report.metadata.get("timezone")
+    zones_equal = same_day_boundaries(
+        ad_report.metadata.get("timezone"), ga_report.metadata.get("timeZone"), start, end
     )
     currency_equal = ad_report.metadata.get("currency") == bundle.config["currency"]
     if verified and zones_equal and currency_equal and ad_report.status == ga_report.status == "ok":
@@ -86,8 +87,10 @@ def daily_kpis(bundle, start, end):
         linked = bundle.config.get("ga4_revenue_link_verified", False)
         money = select(frame(monetization), start, end)
         metadata_valid = (
-            ga_report.metadata.get("timeZone") == bundle.config["expected_ga4_timezone"]
-            and monetization.metadata.get("timeZone") == ga_report.metadata.get("timeZone")
+            same_day_boundaries(ga_report.metadata.get("timeZone"), bundle.config["expected_ga4_timezone"], start, end)
+            and same_day_boundaries(
+                monetization.metadata.get("timeZone"), ga_report.metadata.get("timeZone"), start, end
+            )
             and monetization.metadata.get("currencyCode") == bundle.config["currency"]
         )
         if (

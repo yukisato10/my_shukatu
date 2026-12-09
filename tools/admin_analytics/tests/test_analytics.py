@@ -253,6 +253,53 @@ def test_ga4_target_filters_never_include_other_streams(config):
     ]
 
 
+def test_ga4_currency_request_and_truncation_warning(config):
+    payload = ga_payload(
+        [(["20261001"], [12])],
+        ["date"],
+        ["activeUsers"],
+        dataTruncationReasons=[{"type": "DATA_TRUNCATION_TYPE_UNSPECIFIED"}],
+    )
+    transport = FakeTransport([payload])
+    report = GA4(transport, config).daily(date(2026, 10, 1), date(2026, 10, 1))
+    assert transport.calls[0][2]["currencyCode"] == "JPY"
+    assert report.status == "partial" and report.metadata["dataTruncationReasons"]
+
+
+def test_ga4_accepts_equivalent_tokyo_alias_and_preserves_actual_name(config):
+    payload = ga_payload([(["20261001"], [12])], ["date"], ["activeUsers"], timeZone="Etc/GMT-9")
+    report = GA4(FakeTransport([payload]), config).daily(date(2026, 10, 1), date(2026, 10, 1))
+    assert report.status == "ok" and report.metadata["timeZone"] == "Etc/GMT-9"
+    assert report.metadata["equivalent_expected_timezone"] == "Asia/Tokyo"
+
+
+def test_timezone_boundaries_check_full_period_including_dst():
+    from shukatu_analytics.timezones import same_day_boundaries
+
+    assert same_day_boundaries("Asia/Tokyo", "Etc/GMT-9", date(2026, 1, 1), date(2026, 12, 31))
+    assert not same_day_boundaries("Asia/Tokyo", "Etc/GMT+9", date(2026, 10, 1), date(2026, 10, 1))
+    assert same_day_boundaries("America/New_York", "Etc/GMT+5", date(2026, 1, 1), date(2026, 1, 31))
+    assert not same_day_boundaries("America/New_York", "Etc/GMT+5", date(2026, 1, 1), date(2026, 7, 1))
+
+
+def test_unconfigured_platform_rejected_before_authentication(config, monkeypatch):
+    monkeypatch.setattr("shukatu_analytics.api.authorized_session", lambda: pytest.fail("must not authenticate"))
+    with pytest.raises(SafeError) as caught:
+        collect(config, date(2026, 10, 1), date(2026, 10, 7), platform="iOS")
+    assert caught.value.status == "configuration"
+
+
+def test_live_dashboard_offers_only_configured_ios(config, monkeypatch):
+    from streamlit.testing.v1 import AppTest
+
+    config["targets"][0]["platform"] = "iOS"
+    monkeypatch.setattr("shukatu_analytics.security.load_config", lambda: config)
+    app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py"), default_timeout=30).run()
+    app.sidebar.radio[0].set_value("実データ（読み取り専用）").run()
+    assert not app.exception
+    assert app.sidebar.selectbox[1].options == ["iOS"]
+
+
 def test_retention_masks_future_zero_and_cohort_no_date_ranges(config):
     day = datetime.now(ZoneInfo("Asia/Tokyo")).date() - timedelta(days=2)
     payload = ga_payload(

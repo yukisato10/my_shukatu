@@ -51,7 +51,15 @@ if end < start or (end - start).days >= 366:
     st.error("期間は1～366日で指定してください。")
     st.stop()
 
-platform = st.sidebar.selectbox("OS", ["ALL", "Android", "iOS"])
+platform_options = ["ALL", "Android", "iOS"]
+if mode.startswith("実データ"):
+    try:
+        configured = sorted({target["platform"] for target in load_config()["targets"]})
+        platform_options = configured if len(configured) == 1 else ["ALL"] + configured
+    except SafeError as exc:
+        st.info(exc.code)
+        st.stop()
+platform = st.sidebar.selectbox("OS", platform_options)
 country = st.sidebar.text_input("国コード（空欄は全世界）", max_chars=2).upper().strip()
 if country and (len(country) != 2 or not country.isascii() or not country.isalpha()):
     st.error("国はJP、USなどの2文字コードで指定してください。")
