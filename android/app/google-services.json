@@ -12,28 +12,7 @@
           "package_name": "com.yukisato.my_shukatu"
         }
       },
-      "oauth_client": [
-        {
-          "client_id": "692201767669-3g2eatipa99kr3rlbs629uvqueoeito4.apps.googleusercontent.com",
-          "client_type": 1,
-          "android_info": {
-            "package_name": "com.yukisato.my_shukatu",
-            "certificate_hash": "060f9a2c02f92fa0d88ddc20901720b6a931b974"
-          }
-        },
-        {
-          "client_id": "692201767669-l1l6pe7eab2cb79hjureuk2r5hqc4vne.apps.googleusercontent.com",
-          "client_type": 1,
-          "android_info": {
-            "package_name": "com.yukisato.my_shukatu",
-            "certificate_hash": "acc1f2603624b5152f9b701c2ac73587840d239f"
-          }
-        },
-        {
-          "client_id": "692201767669-r8mf8emlbpnvemiu0pbi2r2b5kg2jed8.apps.googleusercontent.com",
-          "client_type": 3
-        }
-      ],
+      "oauth_client": [],
       "api_key": [
         {
           "current_key": "AIzaSyBL4uP_4agULL8_Zkx-ixsrwAIXsZvqo9Y"
@@ -41,19 +20,7 @@
       ],
       "services": {
         "appinvite_service": {
-          "other_platform_oauth_client": [
-            {
-              "client_id": "692201767669-66tk7v1atledefftl18g173ke0kc7pef.apps.googleusercontent.com",
-              "client_type": 3
-            },
-            {
-              "client_id": "692201767669-anselbm1k05ujsaga72rlgnfd07d7l8g.apps.googleusercontent.com",
-              "client_type": 2,
-              "ios_info": {
-                "bundle_id": "com.yukisato.myShukatu"
-              }
-            }
-          ]
+          "other_platform_oauth_client": []
         }
       }
     }

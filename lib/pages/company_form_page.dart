@@ -11,9 +11,7 @@
 import '../widgets/ad_scaffold.dart';
 import '../ads/interstitial_ad_manager.dart';
 import 'dart:async';
-import '../sync/firestore_service.dart';
-import 'package:cloud_firestore/cloud_firestore.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -84,9 +82,6 @@ class _CompanyFormPageState extends State<CompanyFormPage>
   late final TabController _topTabCtrl;
 
   bool _saving = false;
-  bool _saveQueued = false;
-  bool _schedulesDirty = false;
-  int _lastTabIndex = 0;
   Timer? _debounce;
   String _lastSavedMemoText = '';
 
@@ -171,23 +166,6 @@ class _CompanyFormPageState extends State<CompanyFormPage>
     await ScheduleNotificationScheduler.rescheduleAll(items);
   }
 
-  Future<void> _deleteFirestoreSchedulesForCompany(dynamic companyKey) async {
-    final uid = FirebaseAuth.instance.currentUser?.uid;
-    final companyId = companyKey?.toString();
-    if (uid == null || companyId == null || companyId.isEmpty) return;
-
-    final snapshot = await FirebaseFirestore.instance
-        .collection('users')
-        .doc(uid)
-        .collection('schedules')
-        .where('companyId', isEqualTo: companyId)
-        .get();
-
-    for (final doc in snapshot.docs) {
-      await doc.reference.delete();
-    }
-  }
-
 
   static const Map<DesireLevel, String> _desireLabel = {
     DesireLevel.high: '高',
@@ -207,7 +185,6 @@ class _CompanyFormPageState extends State<CompanyFormPage>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _topTabCtrl = TabController(length: 4, vsync: this);
-    _topTabCtrl.addListener(_onTabChanged);
 
     final e = widget.editing;
     if (e != null) {
@@ -253,7 +230,6 @@ class _CompanyFormPageState extends State<CompanyFormPage>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _debounce?.cancel();
-    _topTabCtrl.removeListener(_onTabChanged);
 
     _topTabCtrl.dispose();
 
@@ -411,14 +387,9 @@ class _CompanyFormPageState extends State<CompanyFormPage>
     if (ok != true) return;
 
     try {
-      await FirestoreService.deleteCompany(c);
       await c.delete();
 
-      try {
-        await _rescheduleNotificationsFromBox();
-      } catch (e) {
-        debugPrint('通知再設定失敗: $e');
-      }
+      await _rescheduleNotificationsFromBox();
 
       if (!mounted) return;
       ScaffoldMessenger.of(context).hideCurrentSnackBar();
@@ -653,34 +624,10 @@ class _CompanyFormPageState extends State<CompanyFormPage>
 
   void _autoSaveDebounced() {
     _debounce?.cancel();
-    _debounce = Timer(const Duration(milliseconds: 450), () {
-      if (!_isEdit || !mounted) return;
-
-      // awaitしないことで、タブ移動後も保存処理を裏で継続させる
-      _saveEdit(auto: true);
-    });
-  }
-
-  Future<void> _saveImmediately() async {
-    _debounce?.cancel();
-
-    if (_isEdit) {
+    _debounce = Timer(const Duration(milliseconds: 450), () async {
+      if (!mounted) return;
       await _saveEdit(auto: true);
-    }
-  }
-
-  void _onTabChanged() {
-    final currentIndex = _topTabCtrl.index;
-
-    if (currentIndex == _lastTabIndex) return;
-
-    _lastTabIndex = currentIndex;
-    _dismissKeyboard();
-
-    if (!_isEdit) return;
-
-    // awaitしないことで、タブ切り替え自体は止めずに裏で保存を続ける
-    _saveImmediately();
+    });
   }
 
   Future<void> _copyToClipboard(String text, String label) async {
@@ -835,13 +782,7 @@ class _CompanyFormPageState extends State<CompanyFormPage>
 
       await box.add(c);
 
-      await FirestoreService.saveCompany(c);
-
-      try {
-        await _rescheduleNotificationsFromBox();
-      } catch (e) {
-        debugPrint('通知再設定失敗: $e');
-      }
+      await _rescheduleNotificationsFromBox();
 
       final prefs = await SharedPreferences.getInstance();
 
@@ -872,13 +813,6 @@ class _CompanyFormPageState extends State<CompanyFormPage>
   }
 
   Future<void> _saveEdit({required bool auto}) async {
-    if (!_isEdit) return;
-
-    if (_saving) {
-      _saveQueued = true;
-      return;
-    }
-
     final name = _nameCtrl.text.trim();
     if (name.isEmpty) {
       if (!auto && mounted) {
@@ -888,72 +822,43 @@ class _CompanyFormPageState extends State<CompanyFormPage>
       }
       return;
     }
-
-    if (mounted) {
-      setState(() => _saving = true);
-    } else {
-      _saving = true;
-    }
+    if (_saving) return;
+    setState(() => _saving = true);
 
     try {
       final now = DateTime.now();
       final c = widget.editing!;
 
-      // 保存開始時点の最新値を先に取り出す
-      final nameText = _nameCtrl.text.trim();
-      final mypageUrlText = _mypageUrlCtrl.text.trim();
-      final mypageIdText = _mypageidCtrl.text.trim();
-      final passwordText = _passwordCtrl.text;
-      final passwordTrimmed = _passwordCtrl.text.trim();
-      final noteText = _noteCtrl.text.trim();
-
-      final schedulesSnapshot = List<ScheduleItem>.from(_schedules);
-      final esSummerSnapshot = List<EsQa>.from(_esSummer);
-      final esWinterSnapshot = List<EsQa>.from(_esWinter);
-      final esEarlySnapshot = List<EsQa>.from(_esEarly);
-      final esMainSnapshot = List<EsQa>.from(_esMain);
-
-      c.name = nameText;
-      c.mypageUrl = mypageUrlText.isEmpty ? null : mypageUrlText;
-      c.mypageid = mypageIdText.isEmpty ? null : mypageIdText;
-      c.mypagePassword = passwordTrimmed.isEmpty ? null : passwordText;
+      c.name = name;
+      c.mypageUrl =
+      _mypageUrlCtrl.text.trim().isEmpty ? null : _mypageUrlCtrl.text.trim();
+      c.mypageid =
+      _mypageidCtrl.text.trim().isEmpty ? null : _mypageidCtrl.text.trim();
+      c.mypagePassword =
+      _passwordCtrl.text.trim().isEmpty ? null : _passwordCtrl.text;
       c.industry = _industry;
 
       c.desireLevel = _desire;
       c.track = _track;
       c.phase = _phase;
-      c.note = noteText.isEmpty ? null : noteText;
+      c.note = _noteCtrl.text.trim().isEmpty ? null : _noteCtrl.text.trim();
 
-      c.schedules = schedulesSnapshot;
+      c.schedules = _schedules;
 
-      c.esQasSummer = esSummerSnapshot;
-      c.esQasWinter = esWinterSnapshot;
-      c.esQasEarly = esEarlySnapshot;
-      c.esQasMain = esMainSnapshot;
+      c.esQasSummer = _esSummer;
+      c.esQasWinter = _esWinter;
+      c.esQasEarly = _esEarly;
+      c.esQasMain = _esMain;
 
       c.updatedAt = now;
 
       await c.save();
 
-      final shouldClearSchedules = _schedulesDirty;
-      if (shouldClearSchedules) {
-        await _deleteFirestoreSchedulesForCompany(c.key);
-      }
+      await _rescheduleNotificationsFromBox();
 
-      await FirestoreService.saveCompany(c);
-
-      if (shouldClearSchedules) {
-        _schedulesDirty = false;
-      }
-
-      try {
-        await _rescheduleNotificationsFromBox();
-      } catch (e) {
-        debugPrint('通知再設定失敗: $e');
-      }
-
-      if (noteText.isNotEmpty && noteText != _lastSavedMemoText) {
-        _lastSavedMemoText = noteText;
+      final currentMemoText = _noteCtrl.text.trim();
+      if (currentMemoText.isNotEmpty && currentMemoText != _lastSavedMemoText) {
+        _lastSavedMemoText = currentMemoText;
         await FirebaseAnalytics.instance.logEvent(
           name: 'save_memo',
         );
@@ -970,20 +875,8 @@ class _CompanyFormPageState extends State<CompanyFormPage>
           SnackBar(content: Text('保存に失敗しました: $e')),
         );
       }
-      debugPrint('企業保存失敗: $e');
     } finally {
-      if (mounted) {
-        setState(() => _saving = false);
-      } else {
-        _saving = false;
-      }
-
-      if (_saveQueued && mounted) {
-        _saveQueued = false;
-        await _saveEdit(auto: true);
-      } else {
-        _saveQueued = false;
-      }
+      if (mounted) setState(() => _saving = false);
     }
   }
 
@@ -1151,8 +1044,6 @@ class _CompanyFormPageState extends State<CompanyFormPage>
   }
 
   Future<void> _addSchedule() async {
-    await _saveImmediately();
-
     final created = await _openScheduleSheet(initial: null);
     if (!mounted) return;
     if (created == null) return;
@@ -1160,7 +1051,6 @@ class _CompanyFormPageState extends State<CompanyFormPage>
     setState(() {
       _schedules.add(created);
       _schedules.sort((a, b) => a.dateTime.compareTo(b.dateTime));
-      _schedulesDirty = true;
     });
 
     if (_isEdit) {
@@ -1195,7 +1085,6 @@ class _CompanyFormPageState extends State<CompanyFormPage>
     setState(() {
       _schedules[idx] = edited;
       _schedules.sort((a, b) => a.dateTime.compareTo(b.dateTime));
-      _schedulesDirty = true;
     });
 
     if (_isEdit) {
@@ -1228,7 +1117,6 @@ class _CompanyFormPageState extends State<CompanyFormPage>
 
     setState(() {
       _schedules.remove(item);
-      _schedulesDirty = true;
     });
 
     if (_isEdit) {
@@ -1925,9 +1813,6 @@ class _CompanyFormPageState extends State<CompanyFormPage>
             ? null
             : TabBar(
           controller: _topTabCtrl,
-          onTap: (_) async {
-            await _saveImmediately();
-          },
           tabs: const [
             Tab(text: '企業情報'),
             Tab(text: 'ES'),

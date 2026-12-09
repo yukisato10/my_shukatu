@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../content/public_content_service.dart';
 import '../widgets/native_ad_widget.dart';
 
 class AgentPage extends StatefulWidget {
@@ -52,19 +53,11 @@ class _AgentPageState extends State<AgentPage>
   }
 
   Future<QuerySnapshot<Map<String, dynamic>>> _fetchNews() {
-    return FirebaseFirestore.instance
-        .collection('news')
-        .orderBy('publishedAt', descending: true)
-        .limit(200)
-        .get();
+    return PublicContentService.fetchNews();
   }
 
   Future<QuerySnapshot<Map<String, dynamic>>> _fetchAgentServices() {
-    return FirebaseFirestore.instance
-        .collection('agent_services')
-        .where('isActive', isEqualTo: true)
-        .orderBy('sortOrder')
-        .get();
+    return PublicContentService.fetchAgentServices();
   }
 
   Future<void> _refreshNews() async {
