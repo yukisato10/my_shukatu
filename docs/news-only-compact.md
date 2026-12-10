@@ -119,24 +119,3 @@ RunnerのInfo.plistとXcode設定は既にFlutterのビルド名・番号を参�
 [Flutterのバージョン・ビルド番号](https://docs.flutter.dev/deployment/ios#update-the-apps-build-and-version-numbers)、
 [Codemagicの上書きと自動採番](https://docs.codemagic.io/knowledge-codemagic/build-versioning/)、
 [Appleの新しいバージョン作成](https://developer.apple.com/help/app-store-connect/update-your-app/create-a-new-version/)
-
-### 33の再利用と自動採番の準備
-
-次のログで`previousBundleVersion = 33`が報告され、利用者も33のビルドを再実行/複数回開始したと回答した。
-同じソースの再ビルドでは固定の`+33`が変わらないため、今回はローカル既定値を`1.0.9+34`へ進めた。
-
-再発を防ぐため、`tools/ci/set_ios_build_number.py`と
-[Codemagicの初回設定手順](../tools/ci/README.md)を追加した。
-管理画面のPre-buildから実行すれば、プロジェクト共通の`PROJECT_BUILD_NUMBER + 1000`を
-CI作業コピーに設定する。例として共通カウンター35なら1035。
-既存ワークフローを壊さないよう`codemagic.yaml`は追加せず、管理画面の設定変更は利用者が行う。
-スクリプトをpushしただけでは自動採番は有効にならない。固定のビルド引数・環境変数も解除する必要がある。
-
-スクリプトは依存パッケージ・認証情報・ネットワークを使わず、アップロードやGit操作もしない。
-番号が欠損/不正、降下する場合や、競合するFlutter環境変数がある場合は変更せず停止する。
-実際のApp Store Connect最新番号をAPI取得する仕組みではなく、他のプロジェクトや手元の採番とは同期しない。
-
-標準ライブラリの単体テスト5件とRuff静的検査が成功。
-LF/CRLFと依存記述の維持、連続するジョブ、欠損/不正値、上書き競合、dry-run、
-同一ジョブでの再適用、番号の降下防止を確認した。
-今回はFlutterの実装を変更していないため、Flutterの41件は再実行せず直前の結果として扱う。
