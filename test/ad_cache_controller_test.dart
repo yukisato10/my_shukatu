@@ -69,6 +69,7 @@ void main() {
         cache.setActive(true);
         time.flushMicrotasks();
         expect(requests, 1);
+        expect(cache.isExhausted, isFalse);
         for (final seconds in [5, 10, 20]) {
           time.elapse(Duration(seconds: seconds - 1));
           final before = requests;
@@ -76,6 +77,7 @@ void main() {
           expect(requests, before + 1);
         }
         expect(requests, 4);
+        expect(cache.isExhausted, isTrue);
         cache.setActive(false);
         cache.setActive(true);
         time.flushMicrotasks();

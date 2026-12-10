@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -36,7 +39,9 @@ void main() {
           if (call.method == 'AdSize#getAnchoredAdaptiveBannerAdSize') {
             return 50;
           }
-          if (call.method == 'loadBannerAd' || call.method == 'disposeAd') {
+          if (call.method == 'loadBannerAd' ||
+              call.method == 'loadNativeAd' ||
+              call.method == 'disposeAd') {
             return null;
           }
           throw StateError('Unexpected SDK call: ${call.method}');
@@ -61,6 +66,165 @@ void main() {
         ),
       ),
     ),
+  );
+
+  Widget nativeSlot({bool visible = true, AdRuntime? source}) => MaterialApp(
+    home: Scaffold(
+      body: Column(
+        children: [
+          AdVisibilityScope(
+            visible: visible,
+            child: ManagedAdView(
+              format: AdFormatKind.native,
+              placement: AdPlacement.news,
+              adUnitId: AdConfig.iosNative,
+              placeholderHeight: 120,
+              runtime: source ?? runtime,
+            ),
+          ),
+          const Text('Following article', key: ValueKey('following-article')),
+        ],
+      ),
+    ),
+  );
+
+  double nextArticleTop(WidgetTester tester) =>
+      tester.getTopLeft(find.byKey(const ValueKey('following-article'))).dy;
+
+  testWidgets(
+    'native reservation keeps following articles fixed when the SDK ad arrives',
+    (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(
+            SystemChannels.platform_views,
+            (_) async => null,
+          );
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(SystemChannels.platform_views, null),
+      );
+
+      await tester.pumpWidget(nativeSlot());
+      final before = nextArticleTop(tester);
+      expect(before, 120);
+      await tester.pump();
+      final request = calls.singleWhere(
+        (call) => call.method == 'loadNativeAd',
+      );
+      final ad =
+          instanceManager.adFor(request.arguments['adId'] as int)! as NativeAd;
+      ad.listener.onAdLoaded!(ad);
+      await tester.pump();
+      await tester.pump();
+      expect(find.byType(AdWidget), findsOneWidget);
+      expect(nextArticleTop(tester), before);
+      await tester.pumpWidget(nativeSlot(visible: false));
+      await tester.pump();
+      expect(find.byType(AdWidget), findsNothing);
+      expect(nextArticleTop(tester), before);
+      expect(
+        calls.where((call) => call.method == 'loadNativeAd'),
+        hasLength(1),
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      debugDefaultTargetPlatformOverride = null;
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'native transient failure keeps the reservation during bounded retries',
+    (tester) async {
+      await tester.pumpWidget(nativeSlot());
+      await tester.pump();
+      final before = nextArticleTop(tester);
+      final request = calls.singleWhere(
+        (call) => call.method == 'loadNativeAd',
+      );
+      final ad =
+          instanceManager.adFor(request.arguments['adId'] as int)! as NativeAd;
+      ad.listener.onAdFailedToLoad!(
+        ad,
+        LoadAdError(2, 'test', 'synthetic transient failure', null),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(nextArticleTop(tester), before);
+      expect(
+        calls.where((call) => call.method == 'loadNativeAd'),
+        hasLength(1),
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'permanent native failure removes the empty reservation without repeated expansion',
+    (tester) async {
+      await tester.pumpWidget(nativeSlot());
+      await tester.pump();
+      expect(nextArticleTop(tester), 120);
+      final request = calls.singleWhere(
+        (call) => call.method == 'loadNativeAd',
+      );
+      final ad =
+          instanceManager.adFor(request.arguments['adId'] as int)! as NativeAd;
+      // Android/host code 1 is invalid-request: no retry.
+      ad.listener.onAdFailedToLoad!(
+        ad,
+        LoadAdError(1, 'test', 'synthetic invalid request', null),
+      );
+      await tester.pump();
+      await tester.pump();
+      expect(nextArticleTop(tester), 0);
+      await tester.pumpWidget(nativeSlot(visible: false));
+      await tester.pump();
+      await tester.pumpWidget(nativeSlot());
+      await tester.pump();
+      expect(nextArticleTop(tester), 0);
+      expect(
+        calls.where((call) => call.method == 'loadNativeAd'),
+        hasLength(1),
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'native reservation starts before consent resolves but never permits a request',
+    (tester) async {
+      final delayedConsent = _Consent()..pendingUpdate = Completer<void>();
+      final pendingRuntime = AdRuntime(
+        supportedPlatform: () => true,
+        consent: AdConsentController(
+          gateway: delayedConsent,
+          initializeSdk: () async {},
+        ),
+      );
+      await tester.pumpWidget(nativeSlot(source: pendingRuntime));
+      expect(nextArticleTop(tester), 120);
+      expect(calls, isEmpty);
+      final initialization = pendingRuntime.initialize();
+      await tester.pump();
+      expect(nextArticleTop(tester), 120);
+      expect(calls, isEmpty);
+      delayedConsent.allowed = false;
+      delayedConsent.pendingUpdate!.complete();
+      await initialization;
+      await tester.pump();
+      expect(nextArticleTop(tester), 0);
+      expect(calls, isEmpty);
+      await tester.pumpWidget(const SizedBox.shrink());
+      pendingRuntime.dispose();
+      expect(tester.takeException(), isNull);
+    },
   );
 
   testWidgets(
@@ -137,8 +301,12 @@ void main() {
 
 class _Consent implements ConsentGateway {
   bool allowed = true;
+  Completer<void>? pendingUpdate;
   @override
-  Future<void> update() async {}
+  Future<void> update() async {
+    await pendingUpdate?.future;
+  }
+
   @override
   Future<void> requiredForm() async {}
   @override

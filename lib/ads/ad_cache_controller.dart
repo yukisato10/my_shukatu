@@ -76,6 +76,7 @@ class AdCacheController<T> extends ChangeNotifier {
 
   T? get ad => _ad;
   bool get isLoading => _loading;
+  bool get isExhausted => _exhausted;
   bool get isFresh =>
       _ad != null &&
       _loadedAt != null &&

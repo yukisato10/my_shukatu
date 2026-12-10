@@ -17,6 +17,7 @@ class NativeAdWidget extends StatelessWidget {
       format: AdFormatKind.native,
       placement: AdPlacement.news,
       adUnitId: AdConfig.nativeUnitId,
+      placeholderHeight: 120,
     );
   }
 }

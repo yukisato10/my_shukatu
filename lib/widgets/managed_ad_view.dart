@@ -337,13 +337,7 @@ class _ManagedAdViewState extends State<ManagedAdView> {
         !_runtime.ready ||
         !_cache.isFresh ||
         value == null) {
-      return SizedBox(
-        width: double.infinity,
-        height:
-            _native && value != null && _cache.isFresh
-                ? value.size.height.toDouble()
-                : widget.placeholderHeight,
-      );
+      return SizedBox(width: double.infinity, height: _placeholderHeight);
     }
     final ad = SizedBox(
       width: _native ? double.infinity : value.size.width.toDouble(),
@@ -366,5 +360,19 @@ class _ManagedAdViewState extends State<ManagedAdView> {
         child: Center(heightFactor: 1, child: ad),
       ),
     );
+  }
+
+  double get _placeholderHeight {
+    if (!_native) return widget.placeholderHeight;
+    if (!widget.enabled) return 0;
+    final value = _cache.ad;
+    if (value != null && _cache.isFresh) return value.size.height.toDouble();
+    // Reserve the final slot even before the first SDK/consent check finishes.
+    // Keep it through retry backoff; repeated failures must not bounce the list.
+    final consent = _runtime.consent;
+    final initializing = consent.revision == 0 || consent.busy;
+    return !_cache.isExhausted && (_runtime.ready || initializing)
+        ? widget.placeholderHeight
+        : 0;
   }
 }
