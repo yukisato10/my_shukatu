@@ -341,7 +341,7 @@ class _ManagedAdViewState extends State<ManagedAdView> {
         width: double.infinity,
         height:
             _native && value != null && _cache.isFresh
-                ? value.size.height.toDouble() + 16
+                ? value.size.height.toDouble()
                 : widget.placeholderHeight,
       );
     }
@@ -352,9 +352,8 @@ class _ManagedAdViewState extends State<ManagedAdView> {
     );
     if (_native) {
       return Container(
-        margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(14),
           color: Theme.of(context).cardColor,
         ),
         child: ad,
