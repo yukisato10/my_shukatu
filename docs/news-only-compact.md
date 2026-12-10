@@ -90,3 +90,32 @@ WindowsではiOSビルド・実際のネイティブ広告表示は検証でき�
 配布前にはiPhoneで、広告ロード後の左右位置、120pt枠、AdChoicesの操作、
 動画/CTA、スクロール時の取得と破棄をテスト広告で確認する。
 今回、実機へのインストール・既存アプリの削除・ストア公開は行っていない。
+
+## Codemagicのアップロード時のビルド番号重複への対応
+
+利用者のログでは、IPA作成後のApp Store Connectアップロードが409で拒否され、
+`previousBundleVersion = 32`と、以前より大きい`CFBundleVersion`が必要と報告された。
+このエラーはアプリのコンパイル失敗ではなく、アップロード時の番号の重複。
+
+`pubspec.yaml`を`1.0.8+32`から`1.0.9+33`へ更新した。
+公開済みストア版1.0.8はApple公開Lookup APIで再確認し、更新版は1.0.9とする。
+アプリの処理・依存パッケージには変更なし。
+RunnerのInfo.plistとXcode設定は既にFlutterのビルド名・番号を参照しており、変更不要。
+
+リポジトリ内に`codemagic.yaml`はないため、Codemagic管理画面の実際の上書き設定は未確認。
+`--build-name`/`--build-number`や`FLUTTER_BUILD_NAME`/`FLUTTER_BUILD_NUMBER`で
+旧番号を上書きしている場合は解除するか、今回の`1.0.9`/`33`に合わせる。
+既存の自動採番がある場合はアップロード済み最大値を超えることを確認する。
+今後さらにアップロードが必要な場合は、受理済みの番号を再利用せず増やす。
+
+利用者はCodemagicで、修正をpushした`feat/news-only-compact`の最新コミットから
+新しいビルドを開始する。既に作られた32のIPAを再アップロードしても番号は変わらない。
+ストア更新申請時にはApp Store Connect側でも1.0.9の新しいバージョンを作成する。
+エージェントはCodemagicの設定変更・ビルド開始・App Store Connectへのアップロード/申請を行っていない。
+
+バージョンと32を超える番号、Runnerの参照、依存パッケージに差分がないことを確認。
+メタデータだけの変更のためFlutterテスト・静的解析は再実行せず、直前の41件成功を記録として維持する。
+
+[Flutterのバージョン・ビルド番号](https://docs.flutter.dev/deployment/ios#update-the-apps-build-and-version-numbers)、
+[Codemagicの上書きと自動採番](https://docs.codemagic.io/knowledge-codemagic/build-versioning/)、
+[Appleの新しいバージョン作成](https://developer.apple.com/help/app-store-connect/update-your-app/create-a-new-version/)
