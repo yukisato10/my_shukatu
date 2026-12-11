@@ -4,7 +4,7 @@ import GoogleMobileAds
 import google_mobile_ads
 
 @main
-@objc class AppDelegate: FlutterAppDelegate {
+@objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
 
   private var nativeAdFactory: NativeAdFactory?
 
@@ -13,19 +13,21 @@ import google_mobile_ads
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
 
-    GeneratedPluginRegistrant.register(with: self)
-
-    nativeAdFactory = NativeAdFactory()
-
-    FLTGoogleMobileAdsPlugin.registerNativeAdFactory(
-      self,
-      factoryId: "listTile",
-      nativeAdFactory: nativeAdFactory!
-    )
-
     return super.application(
       application,
       didFinishLaunchingWithOptions: launchOptions
+    )
+  }
+
+  func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
+    GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
+
+    let factory = NativeAdFactory()
+    nativeAdFactory = factory
+    FLTGoogleMobileAdsPlugin.registerNativeAdFactory(
+      engineBridge.pluginRegistry,
+      factoryId: "listTile",
+      nativeAdFactory: factory
     )
   }
 }
